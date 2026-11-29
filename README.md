@@ -67,7 +67,7 @@ Shows your tenant, user, access/refresh token validity, and whether Claude Code 
 | `monocle router models --json` | `[{id,name,modality,owned_by,context_window}]` |
 | `monocle chat content <chat-id> [--format text\|json] [--show-tools] [--include-memory]` | Print one hosted Chat thread's active message path to stdout (text only, attachments omitted, control characters stripped, untrusted content, 1 MiB cap). The `<user_memory>` and `<past_conversations>` blocks jarvice injects into user messages are removed unless `--include-memory` is given. `--show-tools` replaces each raw tool-call block with a one-line summary (tool name, sub-agent `model_id`, `report_to_parent`); with `--format json` it adds a structured `tool_calls` list per message |
 | `monocle chat delete <chat-id>` | Permanently delete one hosted Chat thread (single attempt, never retried; prints `Deleted chat <id>` to stderr). jarvice answers HTTP 401 (not 404) for a chat id that does not exist or is not yours, so a 401 here can mean "not found / not yours" |
-| `monocle project-room list\|read\|post\|ask` | List and read shared project rooms, post to the confirmed readers, or explicitly ask the project assistant |
+| `monocle project-room create\|list\|read\|post\|ask` | Create, list, and read shared project rooms, post to the confirmed readers, or explicitly ask the project assistant |
 | `monocle knowledge create <name>` | Create an empty knowledge collection (name must be new); prints its id |
 | `monocle knowledge upload <collection> <file-or-dir>...` | Upload and index pdf/docx/md/txt files into a collection (a directory contributes its top-level supported files). A failed file is reported and the rest continue (exit `1`); files already in the collection (same name) are skipped, so re-runs are safe. Prints `file-id<TAB>name` per stored file |
 | `monocle knowledge list [<collection>]` | List collections (id, name, file count), or one collection's files |
@@ -544,18 +544,24 @@ Notes:
 
 ### Shared project rooms
 
-Use `project-room` with an existing shared room in a private project that has
-the shared-chat pilot enabled. The project and room IDs come from the web app
-and `project-room list`. The command uses the same saved profile and environment
-as `monocle chat`. Room transcripts show server-attributed messages in server
-order.
+Use `project-room` inside a private project that has the shared-chat pilot
+enabled. Copy the project ID from the project URL. Members can discover rooms
+in the project and read earlier shared messages when they join. Access to new
+room requests ends when project membership is removed. The command uses the same
+saved profile and environment as `monocle chat`. Room transcripts show
+server-attributed messages in server order.
 
 ```bash
+monocle project-room create "$PROJECT_ID" 'Release checklist'
 monocle project-room list "$PROJECT_ID"
 monocle project-room read "$PROJECT_ID" "$ROOM_ID"
 monocle project-room post "$PROJECT_ID" "$ROOM_ID" 'I can review on Thursday.'
 monocle project-room ask "$PROJECT_ID" "$ROOM_ID" --model "$MODEL_ID" 'When is the review?'
 ```
+
+`create` starts an empty conversation after showing the current project readers.
+Copy the room ID from the creation response with `--json`, or look it up with
+`project-room list`.
 
 `post` adds a human message. `ask` uses the specified model to request an
 assistant reply in the same room. Both display the current readers on stderr
