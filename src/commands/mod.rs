@@ -15,6 +15,7 @@ pub mod knowledge;
 pub mod login;
 pub mod mcp;
 pub mod model_list;
+pub mod project_room;
 pub mod redact;
 pub mod repl;
 pub mod schedule;
