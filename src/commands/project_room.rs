@@ -5,12 +5,24 @@ use clap::{Args, Subcommand};
 use crate::commands::chat::resolve_jarvice;
 use crate::credentials::Credentials;
 use crate::error::{AppError, Result};
-use crate::jarvice_project_rooms::{AppendResult, AssistantStatus, ProjectRooms, Role, Room};
+use crate::jarvice_project_rooms::{AssistantStatus, Member, ProjectRooms, Role, Room, RoomWrite};
 use crate::net::Client;
 use crate::profiles::Selection;
 
 #[derive(Subcommand)]
 pub enum ProjectRoomCommand {
+    /// Create an empty shared room inside a private project
+    Create {
+        /// Project ID from the project URL
+        project_id: String,
+        /// Title for the new room
+        title: String,
+        #[command(flatten)]
+        confirmation: ConfirmationArgs,
+        /// Print machine-readable JSON
+        #[arg(long)]
+        json: bool,
+    },
     /// List shared rooms in a project
     List {
         /// Project ID from the project URL
@@ -50,10 +62,16 @@ pub struct MessageArgs {
     room: RoomArgs,
     /// Plain-text message to post in the room
     message: String,
+    #[command(flatten)]
+    confirmation: ConfirmationArgs,
+}
+
+#[derive(Args)]
+pub struct ConfirmationArgs {
     /// Confirm an expected reader. Repeat once for each current reader
     #[arg(long, value_name = "MEMBER_ID")]
     confirm_audience: Vec<String>,
-    /// Reuse this UUID when retrying the same message and model after an uncertain result
+    /// Reuse this UUID when retrying the same operation after an uncertain result
     #[arg(long, value_parser = parse_request_id)]
     request_id: Option<String>,
 }
@@ -72,6 +90,12 @@ pub fn project_room_command(
     };
     selection.announce(creds);
     match command {
+        ProjectRoomCommand::Create {
+            project_id,
+            title,
+            confirmation,
+            json,
+        } => create(&rooms, &project_id, &title, confirmation, json),
         ProjectRoomCommand::List { project_id, json } => {
             let cards = rooms.list(&project_id)?;
             if json {
@@ -97,17 +121,75 @@ pub fn project_room_command(
     }
 }
 
+fn create(
+    rooms: &ProjectRooms<'_>,
+    project: &str,
+    title: &str,
+    confirmation: ConfirmationArgs,
+    json: bool,
+) -> Result<()> {
+    let title = title.trim();
+    if title.is_empty() || title.chars().count() > 160 {
+        return Err(AppError::new("The title must be 1 to 160 characters."));
+    }
+    let request_id = confirmation.request_id.unwrap_or_else(new_request_id);
+    for attempt in 0..2 {
+        let audience = rooms.audience(project)?;
+        confirm_audience(
+            &audience.project_name,
+            title,
+            &audience.members,
+            &confirmation.confirm_audience,
+            "Create a shared room. Project members can read earlier room messages after joining.",
+            "Create this room?",
+        )?;
+        if attempt == 0 {
+            eprintln!("Request ID: {request_id}");
+        }
+        match rooms.create(&audience, &request_id, title).map_err(|err| {
+            AppError::new(format!(
+                "{err} If retrying this same room, use --request-id {request_id}."
+            ))
+        })? {
+            RoomWrite::Saved(room) => return print_room(&room, json),
+            RoomWrite::AudienceChanged if attempt == 0 => {
+                eprintln!(
+                    "The audience changed. Confirm the current readers before creating the room."
+                );
+            }
+            RoomWrite::AudienceChanged => break,
+        }
+    }
+    Err(AppError::new(
+        "The audience changed again. Check the project before trying again.",
+    ))
+}
+
 fn send(rooms: &ProjectRooms<'_>, args: MessageArgs, model: Option<&str>) -> Result<()> {
     let message = args.message.trim();
     if message.is_empty() || message.chars().count() > 4000 {
         return Err(AppError::new("The message must be 1 to 4000 characters."));
     }
-    let request_id = args.request_id.unwrap_or_else(new_request_id);
+    let request_id = args.confirmation.request_id.unwrap_or_else(new_request_id);
+    let action = match model {
+        Some(model) => format!(
+            "Ask the project assistant using {}. The reply is visible to these readers.",
+            model.escape_debug()
+        ),
+        None => "Post a message without asking the project assistant.".to_owned(),
+    };
     let read = || rooms.read(&args.room.project_id, &args.room.room_id);
     let mut room = read()?;
     let mut can_retry = true;
     loop {
-        confirm_audience(&room, &args.confirm_audience, model)?;
+        confirm_audience(
+            &room.project_name,
+            &room.title,
+            &room.members,
+            &args.confirmation.confirm_audience,
+            &action,
+            "Send to these readers?",
+        )?;
         if can_retry {
             eprintln!("Request ID: {request_id}");
         }
@@ -118,7 +200,7 @@ fn send(rooms: &ProjectRooms<'_>, args: MessageArgs, model: Option<&str>) -> Res
                     "{err} If retrying this same message, use --request-id {request_id}."
                 ))
             })? {
-            AppendResult::Posted(room) => {
+            RoomWrite::Saved(room) => {
                 let sent = room.messages.iter().find(|entry| entry.id == request_id).ok_or_else(|| {
                     AppError::new(format!("The server did not confirm the message. If retrying, use --request-id {request_id}."))
                 })?;
@@ -137,12 +219,12 @@ fn send(rooms: &ProjectRooms<'_>, args: MessageArgs, model: Option<&str>) -> Res
                 }
                 return print_room(&room, args.room.json);
             }
-            AppendResult::AudienceChanged if can_retry => {
+            RoomWrite::AudienceChanged if can_retry => {
                 eprintln!("The audience changed. Confirm the current readers before sending.");
                 room = read()?;
                 can_retry = false;
             }
-            AppendResult::AudienceChanged => {
+            RoomWrite::AudienceChanged => {
                 return Err(AppError::new(
                     "The audience changed again. Read the room before trying again.",
                 ));
@@ -151,26 +233,21 @@ fn send(rooms: &ProjectRooms<'_>, args: MessageArgs, model: Option<&str>) -> Res
     }
 }
 
-fn confirm_audience(room: &Room, confirmed: &[String], model: Option<&str>) -> Result<()> {
+fn confirm_audience(
+    project: &str,
+    title: &str,
+    members: &[Member],
+    confirmed: &[String],
+    action: &str,
+    prompt: &str,
+) -> Result<()> {
     eprintln!(
-        "{} / {}\nCurrent readers:\n{}",
-        room.project_name.escape_debug(),
-        room.title.escape_debug(),
-        audience(room)
+        "{} / {}\nCurrent readers:\n{}\n{action}",
+        project.escape_debug(),
+        title.escape_debug(),
+        audience(members)
     );
-    if let Some(model) = model {
-        eprintln!(
-            "Ask the project assistant using {}. The reply is visible to these readers.",
-            model.escape_debug()
-        );
-    } else {
-        eprintln!("Post a message without asking the project assistant.");
-    }
-    let mut current: Vec<&str> = room
-        .members
-        .iter()
-        .map(|member| member.id.as_str())
-        .collect();
+    let mut current: Vec<&str> = members.iter().map(|member| member.id.as_str()).collect();
     current.sort_unstable();
     if current.is_empty()
         || current[0].is_empty()
@@ -193,18 +270,18 @@ fn confirm_audience(room: &Room, confirmed: &[String], model: Option<&str>) -> R
             "Repeat --confirm-audience with each current reader's ID to send without a terminal.",
         ));
     }
-    eprint!("Send to these readers? [y/N] ");
+    eprint!("{prompt} [y/N] ");
     io::stderr().flush()?;
     let mut answer = String::new();
     io::stdin().read_line(&mut answer)?;
     if !matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
-        return Err(AppError::new("Message canceled."));
+        return Err(AppError::new("Canceled."));
     }
     Ok(())
 }
 
-fn audience(room: &Room) -> String {
-    room.members
+fn audience(members: &[Member]) -> String {
+    members
         .iter()
         .map(|person| {
             format!(
@@ -226,7 +303,7 @@ fn print_room(room: &Room, json: bool) -> Result<()> {
         "{} / {}\nCurrent readers:\n{}",
         room.project_name.escape_debug(),
         room.title.escape_debug(),
-        audience(room)
+        audience(&room.members)
     );
     for message in &room.messages {
         let author = match message.role {

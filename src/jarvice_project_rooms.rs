@@ -32,6 +32,13 @@ pub struct Member {
     pub name: String,
 }
 
+#[derive(Deserialize)]
+pub struct ProjectAudience {
+    project_id: String,
+    pub project_name: String,
+    pub members: Vec<Member>,
+}
+
 #[derive(Deserialize, Serialize)]
 pub struct Message {
     pub id: String,
@@ -62,8 +69,8 @@ pub struct ProjectRooms<'a> {
     pub bearer: &'a str,
 }
 
-pub enum AppendResult {
-    Posted(Room),
+pub enum RoomWrite {
+    Saved(Room),
     AudienceChanged,
 }
 
@@ -85,6 +92,37 @@ impl ProjectRooms<'_> {
         ))
     }
 
+    pub fn audience(&self, project: &str) -> Result<ProjectAudience> {
+        let url = format!(
+            "{}/collaborative-chats/audience",
+            self.project_path(project)?
+        );
+        let resp = self.client.get(&url, &auth_headers(self.bearer))?;
+        check_status(&resp)?;
+        let audience: ProjectAudience = resp.json_redacted("Project audience")?;
+        if audience.project_id != project {
+            return Err(AppError::new(
+                "Audience response did not match the requested project.",
+            ));
+        }
+        Ok(audience)
+    }
+
+    pub fn create(
+        &self,
+        audience: &ProjectAudience,
+        request_id: &str,
+        title: &str,
+    ) -> Result<RoomWrite> {
+        let project = &audience.project_id;
+        let url = format!("{}/collaborative-chats", self.project_path(project)?);
+        self.write(&url, project, None, &json!({
+            "request_id": request_id,
+            "audience_ids": audience.members.iter().map(|member| &member.id).collect::<Vec<_>>(),
+            "title": title,
+        }))
+    }
+
     pub fn list(&self, project: &str) -> Result<Vec<RoomCard>> {
         let url = format!(
             "{}/chats?include_collaborative=true",
@@ -102,7 +140,7 @@ impl ProjectRooms<'_> {
         parse_room(
             &self.client.get(&url, &auth_headers(self.bearer))?,
             project,
-            room,
+            Some(room),
         )
     }
 
@@ -112,7 +150,7 @@ impl ProjectRooms<'_> {
         request_id: &str,
         content: &str,
         model: Option<&str>,
-    ) -> Result<AppendResult> {
+    ) -> Result<RoomWrite> {
         let url = format!("{}/messages", self.room_path(&room.project_id, &room.id)?);
         let mut payload = json!({
             "request_id": request_id,
@@ -123,25 +161,38 @@ impl ProjectRooms<'_> {
         if let Some(model) = model {
             payload["model"] = json!(model);
         }
+        self.write(&url, &room.project_id, Some(&room.id), &payload)
+    }
+
+    fn write(
+        &self,
+        url: &str,
+        project: &str,
+        room: Option<&str>,
+        payload: &Value,
+    ) -> Result<RoomWrite> {
         let resp =
             self.client
-                .post_json_once_no_redirect(&url, &auth_headers(self.bearer), &payload)?;
+                .post_json_once_no_redirect(url, &auth_headers(self.bearer), payload)?;
         if resp.status == 409 {
             let conflict: Value = resp.json_redacted("Project room conflict")?;
             if conflict.pointer("/detail/code").and_then(Value::as_str)
                 == Some("project_chat_audience_changed")
             {
-                return Ok(AppendResult::AudienceChanged);
+                return Ok(RoomWrite::AudienceChanged);
             }
         }
-        parse_room(&resp, &room.project_id, &room.id).map(AppendResult::Posted)
+        parse_room(&resp, project, room).map(RoomWrite::Saved)
     }
 }
 
-fn parse_room(resp: &Resp, project: &str, id: &str) -> Result<Room> {
+fn parse_room(resp: &Resp, project: &str, id: Option<&str>) -> Result<Room> {
     check_status(resp)?;
     let room: Room = resp.json_redacted("Project room")?;
-    if room.project_id != project || room.id != id {
+    if room.project_id != project
+        || !is_valid_chat_id(&room.id)
+        || id.is_some_and(|id| room.id != id)
+    {
         return Err(AppError::new(
             "Project room response did not match the requested room.",
         ));

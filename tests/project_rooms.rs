@@ -11,6 +11,8 @@ const ROOM: &str = "/api/v1/projects/p1/collaborative-chats/r1";
 const POST: &str = "/api/v1/projects/p1/collaborative-chats/r1/messages";
 const LIST: &str = "/api/v1/projects/p1/chats?include_collaborative=true";
 const REQUEST: &str = "23456789-1234-4abc-8def-0123456789ab";
+const CREATE: &str = "/api/v1/projects/p1/collaborative-chats";
+const AUDIENCE: &str = "/api/v1/projects/p1/collaborative-chats/audience";
 
 fn run(home: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_monocle"))
@@ -60,6 +62,61 @@ fn json_output(output: &Output) -> Value {
         String::from_utf8_lossy(&output.stderr)
     );
     serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn create_uses_the_selected_project_and_confirmed_readers_without_dm_context() {
+    let writes = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let observed = writes.clone();
+    let stub = common::stub(move |_, method, path, body| match (method, path) {
+        ("GET", AUDIENCE) => {
+            let mut result = room();
+            result.as_object_mut().unwrap().remove("messages");
+            (200, result.to_string())
+        }
+        ("POST", CREATE) => {
+            observed
+                .lock()
+                .unwrap()
+                .push(serde_json::from_str(body).unwrap());
+            let mut result = room();
+            result["messages"] = json!([]);
+            (200, result.to_string())
+        }
+        _ => (404, "unexpected endpoint".into()),
+    });
+    let home = logged_in_home(&stub);
+    let unconfirmed = run(home.path(), &["project-room", "create", "p1", "Release"]);
+    assert!(!unconfirmed.status.success());
+    assert!(writes.lock().unwrap().is_empty());
+    let created = run(
+        home.path(),
+        &[
+            "project-room",
+            "create",
+            "p1",
+            "Release",
+            "--json",
+            "--request-id",
+            REQUEST,
+            "--confirm-audience",
+            "alice",
+            "--confirm-audience",
+            "bob",
+        ],
+    );
+    let result = json_output(&created);
+    assert_eq!(result["messages"], json!([]));
+    assert_eq!(result["id"], "r1");
+    let stderr = String::from_utf8_lossy(&created.stderr);
+    assert!(stderr.contains("Bob (bob)"));
+    assert!(stderr.contains("read earlier room messages after joining"));
+    assert_eq!(
+        *writes.lock().unwrap(),
+        vec![json!({
+            "request_id": REQUEST, "title": "Release", "audience_ids": ["bob", "alice"]
+        })]
+    );
 }
 
 #[test]
