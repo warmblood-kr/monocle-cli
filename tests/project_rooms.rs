@@ -216,8 +216,61 @@ fn post_and_ask_send_only_confirmed_room_fields() {
     assert_eq!(json_output(&ask)["messages"][3]["role"], "assistant");
     assert!(String::from_utf8_lossy(&ask.stderr).contains("using chosen-model"));
 
+    let mentions = [
+        "@모노클 일정을 알려 주세요.",
+        "Can you check this, @monocle?",
+        "(@모노클), @monocle please check",
+    ];
+    for content in mentions {
+        let result = run(
+            home.path(),
+            &[
+                &["project-room", "post"][..],
+                &base,
+                &["--model", "chosen-model", content],
+            ]
+            .concat(),
+        );
+        assert_eq!(json_output(&result)["messages"][3]["role"], "assistant");
+    }
+    for literal in [
+        "reviewer@monocle.ai and @monocle-team",
+        "https://example.invalid/@monocle and @monocle.ai",
+        "Write \\@monocle literally.",
+    ] {
+        let result = run(
+            home.path(),
+            &[&["project-room", "post"][..], &base, &[literal]].concat(),
+        );
+        assert_eq!(
+            json_output(&result)["messages"].as_array().unwrap().len(),
+            3
+        );
+    }
+    let missing_model = run(
+        home.path(),
+        &[
+            &["project-room", "post"][..],
+            &base,
+            &["@monocle please check"],
+        ]
+        .concat(),
+    );
+    assert!(!missing_model.status.success());
+    assert!(String::from_utf8_lossy(&missing_model.stderr).contains("requires --model"));
+    let model_without_mention = run(
+        home.path(),
+        &[
+            &["project-room", "post"][..],
+            &base,
+            &["--model", "chosen-model", "Ordinary post"],
+        ]
+        .concat(),
+    );
+    assert!(!model_without_mention.status.success());
+
     let writes = writes.lock().unwrap();
-    assert_eq!(writes.len(), 2);
+    assert_eq!(writes.len(), 8);
     let generated = writes[0]["request_id"].as_str().unwrap();
     assert!(post_stderr.contains(generated));
     assert_eq!(generated.len(), 36);
@@ -230,6 +283,16 @@ fn post_and_ask_send_only_confirmed_room_fields() {
         writes[1],
         json!({"request_id":REQUEST,"audience_ids":["bob","alice"],"content":"When?","ask_assistant":true,"model":"chosen-model"})
     );
+    for (payload, content) in writes[2..5].iter().zip(mentions) {
+        assert_eq!(
+            payload,
+            &json!({"request_id":payload["request_id"],"audience_ids":["bob","alice"],"content":content,"ask_assistant":true,"model":"chosen-model"})
+        );
+    }
+    for payload in &writes[5..] {
+        assert_eq!(payload["ask_assistant"], false);
+        assert!(payload.get("model").is_none());
+    }
 }
 
 #[test]

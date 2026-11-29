@@ -33,8 +33,14 @@ pub enum ProjectRoomCommand {
     },
     /// Read a room and its current audience in server order
     Read(RoomArgs),
-    /// Post a message for the confirmed audience
-    Post(MessageArgs),
+    /// Post a message or mention the project assistant for the confirmed audience
+    Post {
+        #[command(flatten)]
+        args: MessageArgs,
+        /// Model for an explicit @monocle or @모노클 mention
+        #[arg(long)]
+        model: Option<String>,
+    },
     /// Ask the project assistant to reply in the room
     Ask {
         #[command(flatten)]
@@ -110,15 +116,50 @@ pub fn project_room_command(
         ProjectRoomCommand::Read(args) => {
             print_room(&rooms.read(&args.project_id, &args.room_id)?, args.json)
         }
-        ProjectRoomCommand::Post(args) => send(&rooms, args, None),
-        ProjectRoomCommand::Ask { args, model } => {
-            let model = model.trim();
-            if model.is_empty() || model.chars().count() > 255 {
-                return Err(AppError::new("The model must be 1 to 255 characters."));
-            }
-            send(&rooms, args, Some(model))
+        ProjectRoomCommand::Post { args, model } => {
+            let model = match (mentions_project_assistant(&args.message), model.as_deref()) {
+                (true, None) => {
+                    return Err(AppError::new(
+                        "Mentioning the project assistant requires --model.",
+                    ))
+                }
+                (false, Some(_)) => {
+                    return Err(AppError::new(
+                        "Use --model with @monocle or @모노클, or use project-room ask.",
+                    ))
+                }
+                (_, model) => model,
+            };
+            send(&rooms, args, model)
         }
+        ProjectRoomCommand::Ask { args, model } => send(&rooms, args, Some(&model)),
     }
+}
+
+fn mentions_project_assistant(text: &str) -> bool {
+    fn handle_char(ch: char) -> bool {
+        ch.is_alphanumeric() || matches!(ch, '_' | '@' | '/' | '\\' | '-')
+    }
+
+    text.match_indices('@').any(|(index, _)| {
+        let previous = text[..index].chars().next_back();
+        if previous.is_some_and(|ch| handle_char(ch) || ch == '.') {
+            return false;
+        }
+        let after_at = &text[index + 1..];
+        let Some(suffix) = after_at
+            .strip_prefix("monocle")
+            .or_else(|| after_at.strip_prefix("모노클"))
+        else {
+            return false;
+        };
+        let mut following = suffix.chars();
+        match following.next() {
+            None => true,
+            Some('.') => !following.next().is_some_and(char::is_alphanumeric),
+            Some(ch) => !handle_char(ch),
+        }
+    })
 }
 
 fn create(
@@ -166,6 +207,10 @@ fn create(
 }
 
 fn send(rooms: &ProjectRooms<'_>, args: MessageArgs, model: Option<&str>) -> Result<()> {
+    let model = model.map(str::trim);
+    if model.is_some_and(|model| model.is_empty() || model.chars().count() > 255) {
+        return Err(AppError::new("The model must be 1 to 255 characters."));
+    }
     let message = args.message.trim();
     if message.is_empty() || message.chars().count() > 4000 {
         return Err(AppError::new("The message must be 1 to 4000 characters."));
