@@ -3,21 +3,22 @@
 //! `(UTC)`), booleans as `yes`/`no`. `--json` output is never routed through
 //! here and keeps the server's full values.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 const TIME_FORMAT: &str = "%Y-%m-%d %H:%M";
 
 /// Epoch seconds -> `YYYY-MM-DD HH:MM` (UTC); `-` when out of range.
 pub fn time_from_unix(secs: i64) -> String {
-    DateTime::from_timestamp(secs, 0).map_or("-".into(), |t| t.format(TIME_FORMAT).to_string())
+    Timestamp::from_second(secs)
+        .map_or_else(|_| "-".into(), |t| t.strftime(TIME_FORMAT).to_string())
 }
 
 /// RFC 3339 / ISO 8601 timestamp (any offset) -> `YYYY-MM-DD HH:MM` (UTC).
 /// Text that does not parse is returned unchanged, so nothing is hidden.
 pub fn time_from_iso(text: &str) -> String {
-    DateTime::parse_from_rfc3339(text).map_or_else(
+    text.parse::<Timestamp>().map_or_else(
         |_| text.to_string(),
-        |t| t.with_timezone(&Utc).format(TIME_FORMAT).to_string(),
+        |t| t.strftime(TIME_FORMAT).to_string(),
     )
 }
 
