@@ -22,6 +22,7 @@ pub mod jarvice_chats;
 pub mod jarvice_knowledge;
 pub mod jarvice_mcp;
 pub mod jarvice_models;
+mod jarvice_project_rooms;
 pub mod jarvice_schedules;
 pub mod net;
 pub mod oidc;

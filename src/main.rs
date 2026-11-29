@@ -33,6 +33,7 @@ use monocle_cli::commands::mcp::{
     mcp_thread_command,
 };
 use monocle_cli::commands::model_list::model_list_command;
+use monocle_cli::commands::project_room::{project_room_command, ProjectRoomCommand};
 use monocle_cli::commands::schedule::{
     schedule_create_command, schedule_delete_command, schedule_list_command, schedule_mcp_command,
     schedule_preview_command, schedule_runs_command, schedule_show_command,
@@ -88,6 +89,7 @@ Commands:
   Workspace data:
     knowledge        Manage knowledge collections and ask questions
     mcp              Inspect and toggle your MCP servers and their tools
+    project-room     Read and post to shared project rooms
     schedule         Inspect and manage your schedules
     workspace-model  Manage workspace (custom) models
 
@@ -201,6 +203,11 @@ enum Commands {
         command: Option<ChatCommand>,
         #[command(flatten)]
         args: ChatArgs,
+    },
+    /// Read and post to shared rooms in a private project
+    ProjectRoom {
+        #[command(subcommand)]
+        command: ProjectRoomCommand,
     },
     /// Manage knowledge collections and ask questions
     ///
@@ -1565,6 +1572,9 @@ fn main() {
             }
             None => chat_command(&client, &creds, args.into()),
         },
+        Commands::ProjectRoom { command } => {
+            project_room_command(&client, &creds, &selection, command)
+        }
         Commands::Mcp { command } => match command {
             McpCommand::Ls { json } => mcp_ls_command(&client, &creds, &selection, json),
             McpCommand::Show { server, json } => {
