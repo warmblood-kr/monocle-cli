@@ -21,6 +21,7 @@ use monocle_cli::commands::craft::{
 use monocle_cli::commands::craft_turn::{Approve, TurnOpts};
 use monocle_cli::commands::image_edit::{image_edit_command, ImageEditOptions};
 use monocle_cli::commands::image_generate::{image_generate_command, ImageGenerateOptions};
+use monocle_cli::commands::drive::{drive_command, DriveCommand};
 use monocle_cli::commands::knowledge::{
     knowledge_ask_command, knowledge_content_command, knowledge_create_command,
     knowledge_delete_command, knowledge_list_command, knowledge_remove_command,
@@ -86,6 +87,7 @@ Commands:
     acp              [Experimental] Run as an ACP agent over stdio
 
   Workspace data:
+    drive            Discover and browse Drives
     knowledge        Manage knowledge collections and ask questions
     mcp              Inspect and toggle your MCP servers and their tools
     schedule         Inspect and manage your schedules
@@ -201,6 +203,11 @@ enum Commands {
         command: Option<ChatCommand>,
         #[command(flatten)]
         args: ChatArgs,
+    },
+    /// Discover and browse readable Drives
+    Drive {
+        #[command(subcommand)]
+        command: DriveCommand,
     },
     /// Manage knowledge collections and ask questions
     ///
@@ -1664,6 +1671,7 @@ fn main() {
                 )
             }
         },
+        Commands::Drive { command } => drive_command(&client, &creds, &selection, command),
         Commands::Knowledge { command } => match command {
             KnowledgeCommand::Create { name } => {
                 knowledge_create_command(&client, &creds, &selection, &name)

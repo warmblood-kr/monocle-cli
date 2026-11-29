@@ -11,6 +11,7 @@ pub mod craft_sdk_turn;
 pub mod craft_turn;
 pub mod image_edit;
 pub mod image_generate;
+pub mod drive;
 pub mod knowledge;
 pub mod login;
 pub mod mcp;
