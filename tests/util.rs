@@ -12,6 +12,13 @@ fn iso_round_trips() {
 }
 
 #[test]
+fn iso_preserves_utc_and_floors_submillisecond_values_before_epoch() {
+    assert_eq!(parse_iso_ms("1970-01-01T09:00:00.000+09:00"), Some(0));
+    assert_eq!(parse_iso_ms("1969-12-31T23:59:59.999999999Z"), Some(-1));
+    assert_eq!(to_iso(-1), "1969-12-31T23:59:59.999Z");
+}
+
+#[test]
 fn parse_iso_rejects_garbage() {
     assert!(parse_iso_ms("not a date").is_none());
 }

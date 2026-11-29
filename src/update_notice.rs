@@ -147,7 +147,7 @@ pub fn start(name: &str, home: &Path) -> Pending {
 }
 
 pub fn start_with(name: &str, home: &Path, env: Env, url: String) -> Pending {
-    let now = chrono::Utc::now().timestamp();
+    let now = jiff::Timestamp::now().as_second();
     if !enabled_for(name, env) || !is_stale(now, read_cache(home).as_ref()) {
         return Pending(None);
     }
