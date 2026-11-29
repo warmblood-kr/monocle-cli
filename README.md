@@ -556,6 +556,7 @@ monocle project-room create "$PROJECT_ID" 'Release checklist'
 monocle project-room list "$PROJECT_ID"
 monocle project-room read "$PROJECT_ID" "$ROOM_ID"
 monocle project-room post "$PROJECT_ID" "$ROOM_ID" 'I can review on Thursday.'
+monocle project-room post "$PROJECT_ID" "$ROOM_ID" --model "$MODEL_ID" '@monocle When is the review?'
 monocle project-room ask "$PROJECT_ID" "$ROOM_ID" --model "$MODEL_ID" 'When is the review?'
 ```
 
@@ -563,9 +564,11 @@ monocle project-room ask "$PROJECT_ID" "$ROOM_ID" --model "$MODEL_ID" 'When is t
 Copy the room ID from the creation response with `--json`, or look it up with
 `project-room list`.
 
-`post` adds a human message. `ask` uses the specified model to request an
-assistant reply in the same room. Both display the current readers on stderr
-before asking for confirmation. For scripts, review
+An ordinary `post` adds a human message. A standalone `@monocle` or `@모노클`
+in a `post` requests one assistant reply in the same room and requires
+`--model`. Both spellings in one message still request one reply. `ask` is also
+available as an explicit command. Both commands display the current readers on
+stderr before asking for confirmation. For scripts, review
 `monocle project-room read "$PROJECT_ID" "$ROOM_ID" --json` and repeat
 `--confirm-audience MEMBER_ID` for each expected reader:
 
