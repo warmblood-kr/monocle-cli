@@ -24,7 +24,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
 base64 = "0.22"
 rand = "0.8"
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+jiff = { version = "1", default-features = false, features = ["std"] }
 tiny_http = "0.12"
 # WebSocket client for `craft turn`, isolated in src/ws.rs. Only the handshake +
 # framing is used (no TLS feature): TLS is rustls with the *ring* provider and the

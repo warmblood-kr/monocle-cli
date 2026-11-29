@@ -3,7 +3,7 @@
 //! and confirmations go to stderr. `--json` is the server body, unchanged
 //! (epochs are raw seconds there; tables render them as UTC).
 
-use chrono::{TimeZone, Utc};
+use jiff::Timestamp;
 use serde_json::{json, Value};
 
 use crate::commands::cells::{time_from_unix, yes_no};
@@ -23,8 +23,8 @@ fn print_json(v: &Value) {
 /// Epoch seconds -> `YYYY-MM-DD HH:MM:SSZ` (UTC); `-` when absent.
 fn when(v: &Value) -> String {
     v.as_i64()
-        .and_then(|s| Utc.timestamp_opt(s, 0).single())
-        .map_or("-".into(), |t| t.format("%Y-%m-%d %H:%M:%SZ").to_string())
+        .and_then(|s| Timestamp::from_second(s).ok())
+        .map_or("-".into(), |t| t.strftime("%Y-%m-%d %H:%M:%SZ").to_string())
 }
 
 /// Table-cell form of [`when`]: `YYYY-MM-DD HH:MM` (UTC) like every other list.
@@ -371,8 +371,8 @@ pub fn parse_when(s: &str, now: i64) -> Result<i64> {
             .and_then(|d| now.checked_add(d))
             .ok_or_else(bad);
     }
-    chrono::DateTime::parse_from_rfc3339(s)
-        .map(|t| t.timestamp())
+    s.parse::<Timestamp>()
+        .map(|t| t.as_nanosecond().div_euclid(1_000_000_000) as i64)
         .map_err(|_| bad())
 }
 
@@ -515,7 +515,7 @@ pub fn schedule_create_command(
         ));
     }
     let mut form = default_form();
-    apply(&mut form, a, prompt, Utc::now().timestamp())?;
+    apply(&mut form, a, prompt, Timestamp::now().as_second())?;
     let (url, bearer) = connect(client, creds, sel)?;
     if dry_run {
         let body = sched::preview(client, &url, &bearer, &form, 5)?;
@@ -579,7 +579,7 @@ pub fn schedule_update_command(
     if !form["model_id"].is_string() || !form["prompt_template"].is_string() {
         return Err(AppError::new("Unexpected schedule from the server."));
     }
-    apply(&mut form, a, prompt, Utc::now().timestamp())?;
+    apply(&mut form, a, prompt, Timestamp::now().as_second())?;
     let body = sched::update(client, &url, &bearer, id, &form)?;
     eprintln!("Updated schedule {id}");
     if json {
@@ -600,6 +600,7 @@ mod tests {
         assert_eq!(parse_when("+2h", 0).unwrap(), 7200);
         assert_eq!(parse_when("+1d", 0).unwrap(), 86400);
         assert_eq!(parse_when("+30s", 5).unwrap(), 35);
+        assert_eq!(parse_when("1969-12-31T23:59:59.999Z", 0).unwrap(), -1);
         assert_eq!(
             parse_when("2023-11-14T22:13:20Z", 0).unwrap(),
             1_700_000_000

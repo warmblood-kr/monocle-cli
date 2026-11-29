@@ -178,15 +178,15 @@ fn print_json(v: &impl serde::Serialize) -> Result<()> {
 /// A delegation expiry (epoch seconds) as a UTC date; anything else as plain text.
 fn expiry_date(v: &Value) -> String {
     v.as_i64()
-        .and_then(|t| chrono::DateTime::from_timestamp(t, 0))
-        .map(|d| d.format("%Y-%m-%d %H:%M UTC").to_string())
+        .and_then(|t| jiff::Timestamp::from_second(t).ok())
+        .map(|d| d.strftime("%Y-%m-%d %H:%M UTC").to_string())
         .unwrap_or_else(|| text(v))
 }
 
 fn unix_time(v: &Value) -> String {
     v.as_i64()
-        .and_then(|t| chrono::DateTime::from_timestamp(t, 0))
-        .map(|d| d.format("%Y-%m-%d %H:%M").to_string())
+        .and_then(|t| jiff::Timestamp::from_second(t).ok())
+        .map(|d| d.strftime("%Y-%m-%d %H:%M").to_string())
         .unwrap_or_else(|| text(v))
 }
 
