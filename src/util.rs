@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use chrono::{SecondsFormat, TimeZone, Utc};
+use jiff::Timestamp;
 
 static VERBOSE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -46,23 +46,23 @@ pub fn show_profile_line(profile: &str, env: &str, verbose: bool, quiet: bool) -
 
 /// JS `new Date(...).toISOString()` — UTC, millisecond precision, trailing `Z`.
 pub fn to_iso(ts_ms: i64) -> String {
-    Utc.timestamp_millis_opt(ts_ms)
-        .single()
-        .unwrap_or_else(Utc::now)
-        .to_rfc3339_opts(SecondsFormat::Millis, true)
+    Timestamp::from_millisecond(ts_ms)
+        .unwrap_or_else(|_| Timestamp::now())
+        .strftime("%Y-%m-%dT%H:%M:%S%.3fZ")
+        .to_string()
 }
 
 /// Current wall-clock time in epoch milliseconds (JS `Date.now()`).
 pub fn now_ms() -> i64 {
-    Utc::now().timestamp_millis()
+    Timestamp::now().as_millisecond()
 }
 
 /// Parse an ISO-8601 timestamp to epoch milliseconds. Returns `None` for
 /// unparseable input (JS `new Date(bad).getTime()` is `NaN`).
 pub fn parse_iso_ms(s: &str) -> Option<i64> {
-    chrono::DateTime::parse_from_rfc3339(s)
+    s.parse::<Timestamp>()
         .ok()
-        .map(|dt| dt.timestamp_millis())
+        .map(|ts| ts.as_nanosecond().div_euclid(1_000_000) as i64)
 }
 
 /// `application/x-www-form-urlencoded` serialization, matching JS
