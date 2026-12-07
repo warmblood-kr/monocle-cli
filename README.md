@@ -327,6 +327,19 @@ for m in gpt-4o claude-sonnet-4-6 gemini-2-flash; do
 done
 ```
 
+### Drives
+
+List Drives and legacy collections you can read, then browse with the exact ID.
+Omit the folder selector for the root. Use `--json` to capture a page and its
+`next` cursor, or pass the cursor printed to stderr in table mode.
+
+```bash
+monocle drive list
+monocle drive ls DRIVE_ID
+monocle drive ls DRIVE_ID --path '/Plans & Notes' --json
+monocle drive ls DRIVE_ID --folder-id FOLDER_ID --cursor CURSOR
+```
+
 ### 📚 Knowledge collections
 
 Create and fill the same knowledge collections the web UI's Knowledge page shows, e.g. to set up repeatable retrieval test fixtures:

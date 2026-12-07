@@ -9,6 +9,7 @@ pub mod claude;
 pub mod craft;
 pub mod craft_sdk_turn;
 pub mod craft_turn;
+pub mod drive;
 pub mod image_edit;
 pub mod image_generate;
 pub mod knowledge;
